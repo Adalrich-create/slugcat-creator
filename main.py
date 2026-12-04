@@ -1,4 +1,6 @@
 import json
+from exporter import export_mod, new_id
+from PySide6.QtWidgets import QCheckBox
 from pathlib import Path
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor,QPainter,QPainterPath
@@ -34,8 +36,9 @@ class Preview(QWidget):
 class Editor(QWidget):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Slugcat Creator 0.1")
+        self.setWindowTitle("Slugcat Creator 0.2")
         self.preview=Preview()
+        self.ident=new_id()
         root=QHBoxLayout(self)
         root.addWidget(self.preview,1)
         panel=QVBoxLayout()
@@ -49,7 +52,7 @@ class Editor(QWidget):
             b.clicked.connect(lambda checked=False,a=attr:self.pick(a))
             form.addRow(label,b)
         self.stats={}
-        for key,label in [("speed","Бег"),("jump","Прыжок"),("swim","Плавание"),("climb","Лазание"),("throw","Сила броска"),("mass","Масса"),("stealth","Скрытность"),("breath","Запас воздуха")]:
+        for key,label in [("speed","Бег"),("climb","Лазание"),("throw","Сила броска"),("mass","Масса"),("stealth","Скрытность"),("breath","Запас воздуха")]:
             s=QSlider(Qt.Orientation.Horizontal)
             s.setRange(1,20)
             s.setValue(10)
@@ -66,23 +69,44 @@ class Editor(QWidget):
         for label,key in [("Всеядный","omnivore"),("Растительноядный","herbivore"),("Хищник","carnivore")]:
             self.diet.addItem(label,key)
         form.addRow("Питание",self.diet)
-        for label,fn in [("Сохранить",self.save),("Открыть",self.load)]:
+        self.room=QLineEdit("SU_S01")
+        form.addRow("Стартовая комната",self.room)
+        self.back=QCheckBox()
+        self.glow=QCheckBox()
+        form.addRow("Копьё на спине",self.back)
+        form.addRow("Свечение",self.glow)
+        for label,fn in [("Сохранить",self.save),("Открыть",self.load),("Новый персонаж",self.new_character),("Установить в Rain World",self.install)]:
             b=QPushButton(label)
             b.clicked.connect(fn)
             panel.addWidget(b)
-        panel.addWidget(QLabel("Прототип: экспорт в игру пока недоступен."))
+        panel.addWidget(QLabel("Требуется установленный SlugBase 2."))
     def pick(self,a):
         c=QColorDialog.getColor(getattr(self.preview,a),self)
         if c.isValid():
             setattr(self.preview,a,c)
             self.preview.update()
+    def new_character(self):
+        self.ident=new_id()
+        self.name.setText("New Slugcat")
+    def data(self):
+        return dict(version=1,id=self.ident,name=self.name.text(),body=self.preview.body.name(),eyes=self.preview.eyes.name(),stats={k:v.value() for k,v in self.stats.items()},food=self.food.value(),capacity=self.capacity.value(),diet=self.diet.currentData(),room=self.room.text(),back_spear=self.back.isChecked(),glow=self.glow.isChecked())
+    def install(self):
+        path=QFileDialog.getExistingDirectory(self,"Выбери папку Rain World или StreamingAssets/mods")
+        if not path:return
+        root=Path(path)
+        mods=root/"RainWorld_Data"/"StreamingAssets"/"mods" if root.name.lower()!="mods" else root
+        try:
+            if not mods.is_dir():raise ValueError("Папка mods не найдена")
+            folder=export_mod(mods,self.data())
+            QMessageBox.information(self,"Готово",str(folder)+"\nВключи SlugBase и персонажа в Remix, перезапусти игру.")
+        except (OSError,ValueError,KeyError) as e: QMessageBox.warning(self,"Ошибка",str(e))
     def save(self):
         if self.food.value()>self.capacity.value():
             QMessageBox.warning(self,"Ошибка","Недостаточная вместимость еды.")
             return
         path,_=QFileDialog.getSaveFileName(self,"Сохранить","","Slugcat (*.json)")
         if not path:return
-        d=dict(version=1,name=self.name.text(),body=self.preview.body.name(),eyes=self.preview.eyes.name(),stats={k:v.value() for k,v in self.stats.items()},food=self.food.value(),capacity=self.capacity.value(),diet=self.diet.currentData())
+        d=self.data()
         try:
             Path(path).write_text(json.dumps(d,ensure_ascii=False,indent=2),encoding="utf-8")
         except OSError as e: QMessageBox.warning(self,"Ошибка",str(e))
@@ -92,6 +116,10 @@ class Editor(QWidget):
         try:
             d=json.loads(Path(path).read_text(encoding="utf-8"))
             if d["version"]!=1:raise ValueError("Unsupported version")
+            self.ident=d.get("id") or new_id()
+            self.room.setText(d.get("room","SU_S01"))
+            self.back.setChecked(d.get("back_spear",False))
+            self.glow.setChecked(d.get("glow",False))
             self.name.setText(d["name"])
             for a in ("body","eyes"):setattr(self.preview,a,QColor(d[a]))
             for k,v in self.stats.items():v.setValue(int(d["stats"][k]))
