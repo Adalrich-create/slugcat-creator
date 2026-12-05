@@ -5,6 +5,9 @@ import json
 from pathlib import Path
 
 SLUGBASE_ID = "slime-cubed.slugbase"
+CREATURE_RUNTIME_ID = "sccreator.creature-runtime"
+DOWNPOUR_ID = "moreslugcats"
+WATCHER_ID = "watcher"
 MODS_PATH = Path("RainWorld_Data/StreamingAssets/mods")
 
 
@@ -46,19 +49,43 @@ def detect_gog():
                  and mods_directory(root).is_dir()), None)
 
 
-def require_slugbase(mods):
+def mod_manifests(mods):
     for manifest in Path(mods).glob("*/modinfo.json"):
         try:
             info = json.loads(manifest.read_text(encoding="utf-8-sig"))
         except (OSError, ValueError):
             continue
-        if not isinstance(info, dict) or info.get("id") != SLUGBASE_ID:
+        if isinstance(info, dict):
+            yield manifest.parent, info
+
+
+def has_plugin(folder, name):
+    return any((path / "plugins" / name).is_file()
+               for path in (folder, folder / "newest", *folder.glob("v*")))
+
+
+def require_slugbase(mods):
+    for folder, info in mod_manifests(mods):
+        if info.get("id") != SLUGBASE_ID:
             continue
         version = str(info.get("version", ""))
-        if version.startswith("2.") and (
-            (manifest.parent / "plugins/SlugBase.dll").is_file()
-            or any(manifest.parent.glob("v*/plugins/SlugBase.dll"))
-            or any(manifest.parent.glob("newest/plugins/SlugBase.dll"))
-        ):
+        if version.startswith("2.") and has_plugin(folder, "SlugBase.dll"):
             return
     raise ValueError("SlugBase 2 не найден. Установи совместимую версию в папку mods.")
+
+
+def require_creature_runtime(mods, *, watcher=False, downpour=True, appearance=False):
+    manifests = list(mod_manifests(mods))
+    if downpour and not any(info.get("id") == DOWNPOUR_ID for _, info in manifests):
+        raise ValueError("Для управления существами требуется Downpour.")
+    if watcher and not any(info.get("id") == WATCHER_ID for _, info in manifests):
+        raise ValueError("Для этого существа требуется The Watcher.")
+    minimum = (0, 6, 0) if appearance else (0, 3, 0)
+    for folder, info in manifests:
+        if info.get("id") != CREATURE_RUNTIME_ID or not has_plugin(folder, "SccCreatureRuntime.dll"):
+            continue
+        version = str(info.get("version", "")).split(".")
+        if len(version) == 3 and all(part.isascii() and part.isdecimal() for part in version) \
+                and tuple(map(int, version)) >= minimum:
+            return
+    raise ValueError(f"Установи Creature Runtime {'.'.join(map(str, minimum))} или новее.")

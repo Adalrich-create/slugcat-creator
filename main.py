@@ -11,11 +11,13 @@ from PySide6.QtWidgets import (
 )
 
 from exporter import (
-    DEFAULT_DESCRIPTION, DEFAULT_ROOM, export_mod, migrate_project, new_id,
-    validate_project, write_json,
+    DEFAULT_DESCRIPTION, DEFAULT_ROOM, VERSION, export_mod,
+    migrate_project, new_id, validate_project, write_json,
 )
 from rain_world import detect_gog, mods_directory
 from selection_art import HEIGHT, WIDTH, encode_png, paint_art, read_art
+from species import FAMILIES, SLUGCAT_VARIANTS, SPECIES
+from wing_skin import install_skin
 
 
 STARTS = {
@@ -35,6 +37,9 @@ class Preview(QWidget):
         self.body = QColor("#b79be8")
         self.eyes = QColor("#222233")
         self.artwork = QImage()
+        self.species = "slugcat"
+        self.fluffy = False
+        self.leaf_wings = False
         self.setMinimumSize(320, 220)
 
     def paintEvent(self, event):
@@ -44,13 +49,14 @@ class Preview(QWidget):
             width, height = WIDTH * scale, HEIGHT * scale
             area = QRectF((self.width() - width) / 2, (self.height() - height) / 2,
                           width, height)
-            paint_art(painter, area, self.body, self.eyes, self.artwork)
+            paint_art(painter, area, self.body, self.eyes, self.artwork, self.species,
+                      fluffy=self.fluffy, leaf_wings=self.leaf_wings)
 
 
 class Editor(QWidget):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Slugcat Creator 0.3")
+        self.setWindowTitle(f"Slugcat Creator {VERSION}")
         self.preview = Preview()
         self.ident = new_id()
         self.artwork = ""
@@ -72,10 +78,31 @@ class Editor(QWidget):
         self.description.setMaximumHeight(75)
         form.addRow("Название кампании", self.name)
         form.addRow("Описание кампании", self.description)
+        self.family = QComboBox()
+        for key, label in FAMILIES.items():
+            self.family.addItem(label, key)
+        form.addRow("Класс существа", self.family)
+        self.species = QComboBox()
+        self.species.setMaxVisibleItems(16)
+        form.addRow("Подвид", self.species)
+        self.family.currentIndexChanged.connect(self.update_subtypes)
+        self.species_note = QLabel()
+        self.species_note.setWordWrap(True)
+        form.addRow(self.species_note)
+        self.species.currentIndexChanged.connect(self.update_species)
+        self.color_buttons = []
         for label, attr in [("Цвет тела", "body"), ("Цвет глаз", "eyes")]:
             button = QPushButton("Выбрать цвет")
             button.clicked.connect(lambda checked=False, attr=attr: self.pick(attr))
             form.addRow(label, button)
+            self.color_buttons.append(button)
+        self.fluffy = QCheckBox()
+        self.leaf_wings = QCheckBox()
+        for label, checkbox in (("Пушистая шерсть", self.fluffy),
+                                ("Крылья-листья", self.leaf_wings)):
+            form.addRow(label, checkbox)
+            checkbox.toggled.connect(self.update_cosmetics)
+        self.form = form
 
         self.stats = {}
         for key, label in STAT_LABELS.items():
@@ -131,6 +158,44 @@ class Editor(QWidget):
         self.add_button(panel, "Установить или обновить в Rain World", self.install)
         status = "Rain World GOG найден. " if self.game_path else ""
         panel.addWidget(QLabel(status + "Требуется SlugBase 2."))
+        self.add_button(left, "Установить отдельный скин Wingcat (DMS)", self.install_wings)
+        self.update_subtypes()
+
+    def update_subtypes(self):
+        family = self.family.currentData()
+        self.species.blockSignals(True)
+        self.species.clear()
+        if family == "slugcat":
+            for key, label in SLUGCAT_VARIANTS.items():
+                self.species.addItem(label, key)
+        else:
+            for key, species in SPECIES.items():
+                if species.shape == family:
+                    suffix = " (The Watcher)" if species.watcher else ""
+                    self.species.addItem(species.label + suffix, key)
+        self.species.blockSignals(False)
+        self.update_species()
+
+    def selected_species(self):
+        return "slugcat" if self.family.currentData() == "slugcat" else self.species.currentData()
+
+    def update_species(self):
+        self.preview.species = self.selected_species()
+        self.preview.update()
+        creature = self.preview.species != "slugcat"
+        for button in self.color_buttons:
+            self.form.setRowVisible(button, not creature)
+        self.form.setRowVisible(self.fluffy, not creature)
+        self.species_note.setText(
+            "Портрет использует палитру вида. Свой PNG заменяет рисунок в меню Story."
+        )
+        self.species_note.setVisible(creature)
+        self.update_cosmetics()
+
+    def update_cosmetics(self):
+        self.preview.fluffy = self.selected_species() == "slugcat" and self.fluffy.isChecked()
+        self.preview.leaf_wings = self.leaf_wings.isChecked()
+        self.preview.update()
 
     @staticmethod
     def add_button(layout, label, action):
@@ -193,6 +258,10 @@ class Editor(QWidget):
             food=self.food.value(), capacity=self.capacity.value(),
             diet=self.diet.currentData(), room=self.room.currentText(),
             back_spear=self.back.isChecked(), glow=self.glow.isChecked(),
+            species=self.selected_species(),
+            slugcat_variant=self.species.currentData() if self.selected_species() == "slugcat" else "White",
+            fluffy=self.selected_species() == "slugcat" and self.fluffy.isChecked(),
+            leaf_wings=self.leaf_wings.isChecked(),
         )
 
     def install(self):
@@ -208,6 +277,25 @@ class Editor(QWidget):
                 self, "Готово", f"{folder}\nВключи SlugBase и персонажа в Remix, перезапусти игру.",
             )
         except (OSError, ValueError, KeyError) as error:
+            QMessageBox.warning(self, "Ошибка", str(error))
+
+    def install_wings(self):
+        color = QColorDialog.getColor(QColor("#6da647"), self, "Цвет крыльев-листьев")
+        if not color.isValid():
+            return
+        path = QFileDialog.getExistingDirectory(
+            self, "Выбери Rain World или StreamingAssets/mods", str(self.game_path or ""),
+        )
+        if not path:
+            return
+        try:
+            folder = install_skin(mods_directory(path), color.name())
+            QMessageBox.information(
+                self, "Крылья установлены",
+                f"{folder}\nВключи Leaf Wings for Wingcat в Remix. "
+                "В Get Fancy выбери Wingcat и назначь Leaf Wings всем трём слоям крыльев.",
+            )
+        except (OSError, ValueError) as error:
             QMessageBox.warning(self, "Ошибка", str(error))
 
     def save(self):
@@ -232,8 +320,14 @@ class Editor(QWidget):
             data["id"] = data.get("id") or new_id()
             room = validate_project(data)
             artwork = read_art(data.get("artwork"))
+            key = data.get("species", "slugcat")
 
             self.ident = data["id"]
+            self.family.setCurrentIndex(self.family.findData(SPECIES[key].shape))
+            subtype = data.get("slugcat_variant", "White") if key == "slugcat" else key
+            self.species.setCurrentIndex(self.species.findData(subtype))
+            self.fluffy.setChecked(data.get("fluffy", False))
+            self.leaf_wings.setChecked(data.get("leaf_wings", False))
             self.set_room(room)
             self.back.setChecked(bool(data.get("back_spear")))
             self.glow.setChecked(bool(data.get("glow")))

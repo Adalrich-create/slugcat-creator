@@ -1,0 +1,9 @@
+{
+  "id": "sccreator.creature-runtime",
+  "name": "Slugcat Creator Creature Runtime",
+  "version": "0.6.0",
+  "authors": "Slugcat Creator",
+  "description": "Playable creatures, slugcat variants, and leaf wings with flight in Story.",
+  "requirements": ["slime-cubed.slugbase"],
+  "requirements_names": ["SlugBase"]
+}

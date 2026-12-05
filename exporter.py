@@ -7,7 +7,11 @@ import uuid
 from pathlib import Path
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 
-from rain_world import SLUGBASE_ID, require_slugbase
+from rain_world import (
+    CREATURE_RUNTIME_ID, DOWNPOUR_ID, SLUGBASE_ID, WATCHER_ID, require_creature_runtime,
+    require_slugbase,
+)
+from species import SLUGCAT_VARIANTS, SPECIES
 
 STAT_FEATURES = {
     "speed": "walk_speed", "climb": "climb_speed", "mass": "weight",
@@ -20,6 +24,7 @@ DIETS = {
 }
 DEFAULT_DESCRIPTION = "Created with Slugcat Creator"
 DEFAULT_ROOM = "SU_S01"
+VERSION = "0.6.0"
 
 
 def new_id():
@@ -63,6 +68,14 @@ def validate_project(data):
         raise ValueError("Некорректный тип питания.")
     if not isinstance(data.get("description", ""), str):
         raise ValueError("Некорректное описание кампании.")
+    if data.get("species", "slugcat") not in SPECIES:
+        raise ValueError("Этот вид персонажа пока не поддерживается.")
+    if any(type(data.get(key, False)) is not bool for key in ("fluffy", "leaf_wings")):
+        raise ValueError("Некорректные настройки внешности.")
+    if data.get("slugcat_variant", "White") not in SLUGCAT_VARIANTS:
+        raise ValueError("Неизвестный подвид слагкэта.")
+    if data.get("species", "slugcat") != "slugcat" and data.get("fluffy"):
+        raise ValueError("Шерсть доступна для слагкэта.")
     return room
 
 
@@ -92,6 +105,25 @@ def export_mod(mods, data):
     data = migrate_project(data)
     room = validate_project(data)
     require_slugbase(mods)
+    species_key = data.get("species", "slugcat")
+    species = SPECIES[species_key]
+    variant = data.get("slugcat_variant", "White") if species_key == "slugcat" else "White"
+    wings = data.get("leaf_wings", False)
+    needs_watcher = species.watcher or variant == "Watcher"
+    needs_downpour = bool(species.native) or variant in {"Gourmand", "Artificer", "Rivulet", "Spear", "Saint"}
+    requirements = [SLUGBASE_ID]
+    requirement_names = ["SlugBase"]
+    if species.native or data.get("fluffy") or wings or variant != "White":
+        require_creature_runtime(mods, watcher=needs_watcher, downpour=needs_downpour,
+                                 appearance=bool(data.get("fluffy") or wings or variant != "White"))
+        if needs_downpour:
+            requirements.append(DOWNPOUR_ID)
+            requirement_names.append("More Slugcats Expansion")
+        requirements.append(CREATURE_RUNTIME_ID)
+        requirement_names.append("Slugcat Creator Creature Runtime")
+        if needs_watcher:
+            requirements.append(WATCHER_ID)
+            requirement_names.append("The Watcher")
 
     ident = data["id"]
     folder = mods / ident
@@ -126,6 +158,15 @@ def export_mod(mods, data):
     }
     features.update({feature: [data["stats"][key] / 10]
                      for key, feature in STAT_FEATURES.items()})
+    if species_key == "scavenger":
+        features["sccreator/play_scavenger"] = True
+    elif species.native:
+        features["sccreator/species"] = species.native
+    for cosmetic in ("fluffy", "leaf_wings"):
+        if data.get(cosmetic):
+            features[f"sccreator/{cosmetic}"] = True
+    if variant != "White":
+        features["sccreator/slugcat_variant"] = variant
     scene = {
         "id": scene_id,
         "scene_folder": scene_folder,
@@ -149,9 +190,9 @@ def export_mod(mods, data):
             "id": ident, "name": name, "description": description, "features": features,
         })
         write_json(target / "modinfo.json", {
-            "id": ident, "name": name, "version": "0.3.0", "authors": "Slugcat Creator",
-            "description": description, "requirements": [SLUGBASE_ID],
-            "requirements_names": ["SlugBase"],
+            "id": ident, "name": name, "version": VERSION, "authors": "Slugcat Creator",
+            "description": description, "requirements": requirements,
+            "requirements_names": requirement_names,
         })
         if not updating:
             target.rename(folder)
