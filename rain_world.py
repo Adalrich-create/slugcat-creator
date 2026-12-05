@@ -80,7 +80,7 @@ def require_creature_runtime(mods, *, watcher=False, downpour=True, appearance=F
         raise ValueError("Для управления существами требуется Downpour.")
     if watcher and not any(info.get("id") == WATCHER_ID for _, info in manifests):
         raise ValueError("Для этого существа требуется The Watcher.")
-    minimum = (0, 6, 0) if appearance else (0, 3, 0)
+    minimum = (0, 6, 1) if appearance else (0, 3, 0)
     for folder, info in manifests:
         if info.get("id") != CREATURE_RUNTIME_ID or not has_plugin(folder, "SccCreatureRuntime.dll"):
             continue

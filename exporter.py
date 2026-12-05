@@ -24,7 +24,7 @@ DIETS = {
 }
 DEFAULT_DESCRIPTION = "Created with Slugcat Creator"
 DEFAULT_ROOM = "SU_S01"
-VERSION = "0.6.0"
+VERSION = "0.6.1"
 
 
 def new_id():

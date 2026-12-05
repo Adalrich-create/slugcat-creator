@@ -8,8 +8,9 @@ using UnityEngine;
 
 namespace SlugcatCreator
 {
-    [BepInPlugin(Id, "Slugcat Creator Creature Runtime", "0.6.0")]
+    [BepInPlugin(Id, "Slugcat Creator Creature Runtime", "0.6.1")]
     [BepInDependency("slime-cubed.slugbase")]
+    [BepInDependency("dressmyslugcat", BepInDependency.DependencyFlags.SoftDependency)]
     public sealed class CreatureRuntime : BaseUnityPlugin
     {
         public const string Id = "sccreator.creature-runtime";
@@ -31,6 +32,7 @@ namespace SlugcatCreator
             try
             {
                 SlugcatCosmetics.Register(harmony, Logger);
+                DressMySlugcatCompatibility.Register(harmony, Logger);
                 WingFlight.Register(harmony);
                 harmony.Patch(
                     AccessTools.Method(typeof(Player), "Update"),

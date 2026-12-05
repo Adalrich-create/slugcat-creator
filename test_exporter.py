@@ -45,7 +45,7 @@ class ExportTests(unittest.TestCase):
     def test_campaign_schema_and_scene(self):
         folder = export_mod(self.mods, self.data)
         manifest = self.read(folder / "modinfo.json")
-        self.assertEqual(manifest["version"], "0.6.0")
+        self.assertEqual(manifest["version"], "0.6.1")
         self.assertEqual(manifest["requirements"], [SLUGBASE_ID])
         character = self.read(folder / "slugbase" / f"{folder.name}.json")
         self.assertEqual(character["id"], folder.name)
@@ -109,13 +109,13 @@ class ExportTests(unittest.TestCase):
 
     def test_slugcat_cosmetics_are_independent_and_exported(self):
         data = {**self.data, "fluffy": True, "leaf_wings": True}
-        with self.assertRaisesRegex(ValueError, "0.6.0"):
+        with self.assertRaisesRegex(ValueError, "0.6.1"):
             export_mod(self.mods, data)
         runtime = self.mods / CREATURE_RUNTIME_ID
         (runtime / "plugins").mkdir(parents=True)
         (runtime / "plugins/SccCreatureRuntime.dll").touch()
         (runtime / "modinfo.json").write_text(
-            json.dumps({"id": CREATURE_RUNTIME_ID, "version": "0.6.0"})
+            json.dumps({"id": CREATURE_RUNTIME_ID, "version": "0.6.1"})
         )
         variants = ((False, False), (True, False), (False, True), (True, True))
         portraits = set()
@@ -136,7 +136,7 @@ class ExportTests(unittest.TestCase):
         (runtime / "plugins").mkdir(parents=True)
         (runtime / "plugins/SccCreatureRuntime.dll").touch()
         (runtime / "modinfo.json").write_text(
-            json.dumps({"id": CREATURE_RUNTIME_ID, "version": "0.6.0"})
+            json.dumps({"id": CREATURE_RUNTIME_ID, "version": "0.6.1"})
         )
         data = {**self.data, "slugcat_variant": "Spear", "leaf_wings": True}
         with self.assertRaisesRegex(ValueError, "Downpour"):

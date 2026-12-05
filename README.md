@@ -1,8 +1,8 @@
-# Slugcat Creator 0.6.0
+# Slugcat Creator 0.6.1
 
 A visual editor for custom Rain World campaigns using SlugBase 2 and the optional Creature Runtime.
 
-[Download 0.6.0 ZIP](https://github.com/Adalrich-create/slugcat-creator/raw/main/downloads/Slugcat-Creator-0.6.0.zip) · [Инструкция для GOG](docs/INSTALL.ru.md) · [Changelog](CHANGELOG.md)
+[Download 0.6.1 ZIP](https://github.com/Adalrich-create/slugcat-creator/raw/main/downloads/Slugcat-Creator-0.6.1.zip) · [Инструкция для GOG](docs/INSTALL.ru.md) · [Changelog](CHANGELOG.md)
 
 ## Run
 
