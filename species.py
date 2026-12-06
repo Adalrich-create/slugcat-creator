@@ -21,6 +21,7 @@ SLUGCAT_VARIANTS = {
     "Rivulet": "Ручеёк (Downpour)",
     "Spear": "Мастер копья (Downpour)",
     "Saint": "Святой (Downpour)",
+    "Slugpup": "Слагпап (Downpour)",
     "Watcher": "Наблюдатель (The Watcher)",
 }
 

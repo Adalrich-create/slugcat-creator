@@ -22,6 +22,10 @@ namespace SlugcatCreator
             public TriangleMesh[] Wings;
             public TriangleMesh[] Veins;
             public TriangleMesh[] Fur;
+            public FSprite[] Fancy;
+            public readonly FancyWings.Style[] WingStyles = new FancyWings.Style[FancyWings.LayerCount];
+            public bool HasStyle;
+            public int NextStyleCheck;
         }
 
         public static void Register(Harmony harmony, ManualLogSource logger)
@@ -88,6 +92,9 @@ namespace SlugcatCreator
                 foreach (TriangleMesh mesh in pair)
                     mesh.RemoveFromContainer();
             }
+            if (look.Fancy != null)
+                foreach (FSprite sprite in look.Fancy)
+                    sprite.RemoveFromContainer();
         }
 
         private static void CleanSprites(RoomCamera.SpriteLeaser __instance)
@@ -121,6 +128,15 @@ namespace SlugcatCreator
                 Attach(look.Wings, body);
                 Attach(look.Veins, body);
                 Attach(look.Fur, body);
+                if (look.Wings != null && Time.frameCount >= look.NextStyleCheck)
+                {
+                    look.NextStyleCheck = Time.frameCount + 15;
+                    look.HasStyle = FancyWings.TryStyles(player, look.WingStyles);
+                    if (look.HasStyle && look.Fancy == null)
+                        look.Fancy = FancyWings.MakePair();
+                }
+                if (look.Fancy != null)
+                    FancyWings.Attach(look.Fancy, body);
                 Draw(creature, player, body, look, __0, __2);
             }
             catch (Exception error)
@@ -162,6 +178,8 @@ namespace SlugcatCreator
             if (up.sqrMagnitude < .01f)
                 up = Vector2.up;
             Vector2 side = new Vector2(up.y, -up.x);
+            Player slugcat = creature as Player;
+            bool pup = slugcat != null && slugcat.playerState != null && slugcat.playerState.isPup;
             bool airborne = WingFlight.IsFlying(player);
             float flutter = airborne ? Mathf.Sin(Time.time * 12f) * .17f : 0f;
             for (int i = 0; i < 2; i++)
@@ -174,10 +192,26 @@ namespace SlugcatCreator
                     Vector2 across = new Vector2(-axis.y, axis.x);
                     float length = airborne ? 24f : 17f;
                     Vector2 tip = root + axis * length;
-                    Paint(look.Wings[i], visible, new Color(.40f, .62f, .25f),
+                    if (look.Fancy != null)
+                    {
+                        Vector2 backRoot = Vector2.Lerp(hips, chest, pup ? .35f : .55f)
+                            + outward * (pup ? 1.5f : 2.5f) - cameraPosition;
+                        float span = length * (pup ? .75f : 1f);
+                        for (int layer = 0; layer < FancyWings.LayerCount; layer++)
+                        {
+                            FSprite sprite = look.Fancy[layer * 2 + i];
+                            if (look.HasStyle)
+                                FancyWings.Draw(sprite, look.WingStyles[layer], backRoot, axis, span,
+                                    i == 0 ? -1f : 1f, visible);
+                            else
+                                sprite.isVisible = false;
+                        }
+                    }
+                    bool showLeaves = visible && !look.HasStyle;
+                    Paint(look.Wings[i], showLeaves, new Color(.40f, .62f, .25f),
                         root, root + axis * 7f + across * 4f, root + axis * 14f + across * 5f,
                         tip, root + axis * 14f - across * 5f, root + axis * 7f - across * 3f);
-                    Paint(look.Veins[i], visible, new Color(.72f, .82f, .45f),
+                    Paint(look.Veins[i], showLeaves, new Color(.72f, .82f, .45f),
                         root + across * .5f, tip + across * .3f, tip - across * .3f, root - across * .5f);
                 }
                 if (look.Fur != null)

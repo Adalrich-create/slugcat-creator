@@ -8,9 +8,10 @@ using UnityEngine;
 
 namespace SlugcatCreator
 {
-    [BepInPlugin(Id, "Slugcat Creator Creature Runtime", "0.6.1")]
+    [BepInPlugin(Id, "Slugcat Creator Creature Runtime", "0.7.9")]
     [BepInDependency("slime-cubed.slugbase")]
     [BepInDependency("dressmyslugcat", BepInDependency.DependencyFlags.SoftDependency)]
+    [BepInDependency("musicalmiracle.wingcat", BepInDependency.DependencyFlags.SoftDependency)]
     public sealed class CreatureRuntime : BaseUnityPlugin
     {
         public const string Id = "sccreator.creature-runtime";
@@ -33,13 +34,27 @@ namespace SlugcatCreator
             {
                 SlugcatCosmetics.Register(harmony, Logger);
                 DressMySlugcatCompatibility.Register(harmony, Logger);
+                FancyWings.Register(harmony, Logger);
                 WingFlight.Register(harmony);
+                WingcatCompatibility.Register(harmony, Logger);
+                harmony.Patch(AccessTools.Method(typeof(Lizard), "Bite", new[] { typeof(BodyChunk) }),
+                    prefix: new HarmonyMethod(typeof(CreatureRuntime), "BeforeLizardBite"),
+                    postfix: new HarmonyMethod(typeof(CreatureRuntime), "AfterLizardBite"));
                 harmony.Patch(
                     AccessTools.Method(typeof(Player), "Update"),
                     prefix: new HarmonyMethod(typeof(CreatureRuntime), "BeforePlayerUpdate"));
                 harmony.Patch(
                     AccessTools.Method(typeof(Player), "Destroy"),
                     prefix: new HarmonyMethod(typeof(CreatureRuntime), "BeforePlayerDestroy"));
+                harmony.Patch(
+                    AccessTools.Method(typeof(Creature), "Violence"),
+                    prefix: new HarmonyMethod(typeof(CreatureRuntime), "BeforeCreatureViolence"));
+                harmony.Patch(
+                    AccessTools.Method(typeof(Creature), "Grab"),
+                    prefix: new HarmonyMethod(typeof(CreatureRuntime), "BeforeCreatureGrab"));
+                harmony.Patch(
+                    AccessTools.Method(typeof(Player), "SpearStick"),
+                    prefix: new HarmonyMethod(typeof(CreatureRuntime), "BeforePlayerSpearStick"));
                 harmony.Patch(
                     AccessTools.Method(typeof(Creature), "SuckedIntoShortCut"),
                     prefix: new HarmonyMethod(typeof(CreatureRuntime), "BeforeCreatureShortcut"));
@@ -49,6 +64,8 @@ namespace SlugcatCreator
                 harmony.Patch(
                     AccessTools.Method(typeof(Creature), "SafariControlInputUpdate"),
                     postfix: new HarmonyMethod(typeof(CreatureRuntime), "MapCreatureActions"));
+                harmony.Patch(AccessTools.Method(typeof(Lizard), "Update"),
+                    postfix: new HarmonyMethod(typeof(CreatureRuntime), "AfterLizardUpdate"));
                 harmony.Patch(
                     AccessTools.Method(typeof(RoomCamera.SpriteLeaser), "Update"),
                     prefix: new HarmonyMethod(typeof(CreatureRuntime), "HidePlayerSprites"));
@@ -76,6 +93,10 @@ namespace SlugcatCreator
             public bool AwaitingStoryShortcut;
             public Room ExitRoom;
             public IntVector2 ExitTile;
+            public bool Gripping;
+            public bool ClimbJumpHeld;
+            public int ClimbRegrabDelay;
+            public bool DropAttackHeld;
         }
 
         internal static Player CosmeticOwner(Creature body)
@@ -284,6 +305,27 @@ namespace SlugcatCreator
                 && connections[shortcut.destNode] >= 0;
         }
 
+        internal static bool CanUseStoryEntrance(Room room, IntVector2 tile)
+        {
+            if (!room.shortCutsReady || room.shortcutsIndex == null
+                || Array.IndexOf(room.shortcutsIndex, tile) < 0
+                || (room.lockedShortcuts != null && room.lockedShortcuts.Contains(tile)))
+                return false;
+            ShortcutData shortcut = room.shortcutData(tile);
+            return shortcut.shortCutType == ShortcutData.Type.Normal || IsConnectedRoomExit(room, shortcut);
+        }
+
+        private static void AfterLizardUpdate(Lizard __instance)
+        {
+            Player player;
+            Possession state;
+            if (ControlledBodies.TryGetValue(__instance.abstractCreature, out player)
+                && Players.TryGetValue(player, out state) && state.Body == __instance
+                && !state.PendingStoryShortcut.HasValue)
+                LizardTraversal.Update(__instance, state.RawInput, ref state.Gripping,
+                    ref state.ClimbJumpHeld, ref state.ClimbRegrabDelay);
+        }
+
         private static void AfterCreatureShortcut(Creature __instance, IntVector2 __0, Room __1)
         {
             Possession state;
@@ -314,19 +356,75 @@ namespace SlugcatCreator
 
         private enum AttackInput { Native, Take, Jump, Lizard }
 
+        private static readonly ConditionalWeakTable<AbstractCreature, object> TastedPrey =
+            new ConditionalWeakTable<AbstractCreature, object>();
+
+        private static void BeforeLizardBite(Lizard __instance, BodyChunk __0, out Creature __state)
+        {
+            __state = null;
+            Player player;
+            Creature prey = __0 == null ? null : __0.owner as Creature;
+            if (prey == null || prey.dead || prey == __instance || __instance.AI == null
+                || !ControlledBodies.TryGetValue(__instance.abstractCreature, out player)
+                || prey == player || player.dead || player.FoodInStomach >= player.MaxFoodInStomach)
+                return;
+            if (Array.Exists(__instance.grasps, grip => grip != null && grip.grabbed == prey))
+                return;
+            if (__instance.AI.DynamicRelationship(prey.abstractCreature).type == CreatureTemplate.Relationship.Type.Eats)
+                __state = prey;
+        }
+
+        private static void AfterLizardBite(Lizard __instance, Creature __state)
+        {
+            Player player;
+            object tasted;
+            if (__state == null || !ControlledBodies.TryGetValue(__instance.abstractCreature, out player)
+                || !Array.Exists(__instance.grasps, grip => grip != null && grip.grabbed == __state)
+                || TastedPrey.TryGetValue(__state.abstractCreature, out tasted))
+                return;
+            TastedPrey.Add(__state.abstractCreature, new object());
+            CreatureTemplate prey = __state.Template;
+            int quarters = prey.meatPoints >= 5 || prey.bodySize >= 2f ? 3
+                : prey.meatPoints >= 3 || prey.bodySize >= 1f ? 2 : 1;
+            for (int i = 0; i < quarters && player.FoodInStomach < player.MaxFoodInStomach; i++)
+                player.AddQuarterFood();
+        }
+
         private static AttackInput ChooseAttackInput(Creature creature)
         {
             if (creature is Lizard)
                 return AttackInput.Lizard;
+            if (creature is BigSpider)
+                return AttackInput.Take;
             CreatureTemplate template = creature.Template;
+            if (HasThrowAttack(template))
+                return AttackInput.Native;
+            if (HasPickupAttack(template))
+                return AttackInput.Take;
+            return HasJumpAttack(template) ? AttackInput.Jump : AttackInput.Native;
+        }
+
+        private static bool HasThrowAttack(CreatureTemplate template)
+        {
             switch (template.throwAction)
             {
                 case "Throw":
                 case "Harpoon":
                 case "Click":
                 case "Spray Ink":
-                    return AttackInput.Native;
+                case "Laser":
+                case "Cannonball":
+                case "Spit":
+                case "Brine Beam":
+                case "Use Front Tongue":
+                    return true;
+                default:
+                    return false;
             }
+        }
+
+        private static bool HasPickupAttack(CreatureTemplate template)
+        {
             switch (template.pickupAction)
             {
                 case "Bite":
@@ -338,8 +436,17 @@ namespace SlugcatCreator
                 case "Consume":
                 case "Snatch":
                 case "Snip":
-                    return AttackInput.Take;
+                case "Ensnare":
+                case "Telekinesis":
+                case "Use Rear Tongue":
+                    return true;
+                default:
+                    return false;
             }
+        }
+
+        private static bool HasJumpAttack(CreatureTemplate template)
+        {
             switch (template.jumpAction)
             {
                 case "Pounce":
@@ -347,9 +454,12 @@ namespace SlugcatCreator
                 case "Spit":
                 case "Lunge":
                 case "Cannonball":
-                    return AttackInput.Jump;
+                case "Tongue":
+                case "Use Both Tongues":
+                case "Water Jet":
+                    return true;
                 default:
-                    return AttackInput.Native;
+                    return false;
             }
         }
 
@@ -363,25 +473,62 @@ namespace SlugcatCreator
             state.RawInput = __instance.inputWithDiagonals.GetValueOrDefault();
             if (!__instance.inputWithDiagonals.HasValue)
                 return;
+            var raw = state.RawInput;
+            if (!raw.thrw)
+                state.DropAttackHeld = false;
+            if (__instance is Lizard && raw.thrw && raw.y < 0 && !raw.pckp
+                && Array.Exists(__instance.grasps, grip => grip != null))
+            {
+                state.DropAttackHeld = true;
+                __instance.LoseAllGrasps();
+            }
             AttackInput action = ChooseAttackInput(__instance);
-            if (action == AttackInput.Native)
-                return;
-            int vertical = state.RawInput.y;
-            __instance.inputWithDiagonals = MapAttack(state.RawInput, action, vertical);
+            bool special = raw.pckp && raw.thrw && !state.DropAttackHeld;
+            int vertical = raw.y;
+            if (state.DropAttackHeld)
+                raw.thrw = false;
+            __instance.inputWithDiagonals = MapAttack(__instance, raw, action, special, vertical);
             if (__instance.inputWithoutDiagonals.HasValue)
+            {
+                var cardinal = __instance.inputWithoutDiagonals.Value;
+                if (state.DropAttackHeld)
+                    cardinal.thrw = false;
                 __instance.inputWithoutDiagonals =
-                    MapAttack(__instance.inputWithoutDiagonals.Value, action, vertical);
+                    MapAttack(__instance, cardinal, action, special, vertical);
+            }
         }
 
-        private static Player.InputPackage MapAttack(Player.InputPackage input, AttackInput action,
-            int vertical)
+        private static Player.InputPackage MapAttack(Creature creature, Player.InputPackage input,
+            AttackInput action, bool special, int vertical)
         {
             bool attack = input.thrw;
             if (action == AttackInput.Lizard)
             {
-                input.pckp = attack && vertical == 0;
-                input.jmp |= attack && vertical > 0;
-                input.thrw = attack && vertical < 0;
+                var lizard = (Lizard)creature;
+                bool ranged = lizard.AI != null && lizard.AI.redSpitAI != null
+                    || lizard.blizzardModule != null;
+                bool nativeThrow = ranged || lizard.Template.throwAction == "Launch"
+                    || lizard.Template.throwAction == "Camouflage";
+                input.pckp = attack && !special && vertical == 0;
+                input.jmp |= attack && (special ? !nativeThrow : vertical > 0);
+                input.thrw = attack && (special ? nativeThrow : vertical < 0);
+            }
+            else if (creature is BigSpider && special)
+            {
+                input.pckp = false;
+                input.thrw = false;
+                input.jmp = true;
+            }
+            else if (special && action != AttackInput.Jump && HasJumpAttack(creature.Template))
+            {
+                input.pckp = false;
+                input.thrw = false;
+                input.jmp = true;
+            }
+            else if (special && action == AttackInput.Native && HasPickupAttack(creature.Template))
+            {
+                input.thrw = false;
+                input.pckp = true;
             }
             else if (action != AttackInput.Native && attack && vertical >= 0)
             {
@@ -510,6 +657,37 @@ namespace SlugcatCreator
                 Release(__instance, state);
         }
 
+        private static bool IsProtectedProxy(PhysicalObject target)
+        {
+            Player player = target as Player;
+            Possession state;
+            return player != null && !player.dead && player.room != null
+                && Players.TryGetValue(player, out state) && state.Body != null
+                && state.Body.room == player.room && !state.Body.slatedForDeletetion
+                && !state.Body.inShortcut && !player.inShortcut;
+        }
+
+        private static bool BeforeCreatureViolence(Creature __instance)
+        {
+            return !IsProtectedProxy(__instance);
+        }
+
+        private static bool BeforeCreatureGrab(PhysicalObject __0, ref bool __result)
+        {
+            if (!IsProtectedProxy(__0))
+                return true;
+            __result = false;
+            return false;
+        }
+
+        private static bool BeforePlayerSpearStick(Player __instance, ref bool __result)
+        {
+            if (!IsProtectedProxy(__instance))
+                return true;
+            __result = false;
+            return false;
+        }
+
         private static void Spawn(Player player, Possession state, CreatureTemplate.Type species)
         {
             Room room = player.room;
@@ -572,6 +750,10 @@ namespace SlugcatCreator
             state.Body = null;
             state.RawInput = default(Player.InputPackage);
             state.EatDelay = 0;
+            state.Gripping = false;
+            state.ClimbJumpHeld = false;
+            state.ClimbRegrabDelay = 0;
+            state.DropAttackHeld = false;
             if (state.PreviousCollisions != null)
             {
                 player.controller = state.PreviousController;

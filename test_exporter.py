@@ -45,7 +45,7 @@ class ExportTests(unittest.TestCase):
     def test_campaign_schema_and_scene(self):
         folder = export_mod(self.mods, self.data)
         manifest = self.read(folder / "modinfo.json")
-        self.assertEqual(manifest["version"], "0.6.1")
+        self.assertEqual(manifest["version"], "0.7.9")
         self.assertEqual(manifest["requirements"], [SLUGBASE_ID])
         character = self.read(folder / "slugbase" / f"{folder.name}.json")
         self.assertEqual(character["id"], folder.name)
@@ -155,6 +155,38 @@ class ExportTests(unittest.TestCase):
         self.assertNotEqual(render_png(creature), render_png({**creature, "leaf_wings": False}))
         with self.assertRaisesRegex(ValueError, "Шерсть"):
             export_mod(self.mods, {**creature, "fluffy": True})
+
+        pup = {**data, "slugcat_variant": "Slugpup"}
+        with self.assertRaisesRegex(ValueError, r"0\.7\.0"):
+            export_mod(self.mods, pup)
+        (runtime / "modinfo.json").write_text(
+            json.dumps({"id": CREATURE_RUNTIME_ID, "version": "0.7.0"})
+        )
+        self.assertEqual(export_mod(self.mods, pup), folder)
+        self.assertEqual(self.read(path)["features"]["sccreator/slugcat_variant"], "Slugpup")
+
+    def test_start_catalog_uses_installed_rooms_and_world_state(self):
+        from starts import WINGCAT_START, read_starts
+
+        base = self.mods.parent / "world/si"
+        base.mkdir(parents=True)
+        (base / "world_si.txt").write_text(
+            "ROOMS\nSI_C02 : SI_S04\nSI_S04 : SI_C02 : SHELTER\nEND ROOMS\n",
+            encoding="utf-8",
+        )
+        watcher = self.mods / WATCHER_ID / "world/wara"
+        watcher.mkdir(parents=True)
+        (watcher / "world_wara.txt").write_text(
+            "ROOMS\nWARA_S23 : WARA_P05 : SHELTER\nEND ROOMS\n", encoding="utf-8",
+        )
+        catalog = read_starts(self.mods)
+        self.assertFalse(catalog["SI"][1][WINGCAT_START].shelter)
+        self.assertTrue(catalog["SI"][1]["SI_S04"].shelter)
+        folder = export_mod(self.mods, {**self.data, "room": "WARA_S23"})
+        features = self.read(folder / "slugbase" / f"{folder.name}.json")["features"]
+        self.assertEqual(features["start_room"], ["WARA_S23"])
+        self.assertEqual(features["world_state"], "Watcher")
+        self.assertIn(WATCHER_ID, self.read(folder / "modinfo.json")["requirements"])
 
     def test_leaf_wings_install_uses_external_dependencies_and_original_atlas(self):
         for ident, label in ((DMS_ID, "Dress My Slugcat"), (WINGCAT_ID, "Wingcat Rising")):

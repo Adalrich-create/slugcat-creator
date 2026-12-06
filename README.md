@@ -1,8 +1,8 @@
-# Slugcat Creator 0.6.1
+# Slugcat Creator
 
 A visual editor for custom Rain World campaigns using SlugBase 2 and the optional Creature Runtime.
 
-[Download 0.6.1 ZIP](https://github.com/Adalrich-create/slugcat-creator/raw/main/downloads/Slugcat-Creator-0.6.1.zip) · [Инструкция для GOG](docs/INSTALL.ru.md) · [Changelog](CHANGELOG.md)
+[Download 0.7.9 ZIP](https://github.com/Adalrich-create/slugcat-creator/raw/main/downloads/Slugcat-Creator-0.7.9.zip) · [Инструкция для GOG](docs/INSTALL.ru.md) · [Changelog](CHANGELOG.md)
 
 ## Run
 
@@ -47,7 +47,7 @@ The preview and generated Story portrait change with the selected species. Creat
 
 Install the included `runtime-mod/sccreator.creature-runtime` folder in `RainWorld_Data/StreamingAssets/mods`. Replace the previous runtime files while the game is closed. Run `main.py` from the extracted editor folder. Enable Downpour, SlugBase, Creature Runtime and the exported campaign in Remix, apply, and restart. Existing campaigns can use the updated runtime directly. Re-export a campaign with the same project ID to update its generated Story portrait.
 
-Stop moving and hold the regular pickup/eat button with a berry in reach or in the creature's grasp. The runtime forwards bites to the Story player's food meter and uses the campaign's diet. The first version covers edible items such as fruit. Lizard predation and eating live prey have separate behavior and need further work.
+Stop moving and hold the regular pickup/eat button with a berry in reach or in the creature's grasp. The runtime forwards bites to the Story player's food meter and uses the campaign's diet. A controlled lizard also gains a quarter pip when its bite successfully grabs live prey, once per prey.
 
 The optional runtime uses Downpour's Safari controls. The underlying Story player handles the HUD, saves and transitions. Creature bodies are recreated with a repeatable seed when a room is ready. Held objects travel through ordinary room shortcuts up to the number of free Story player grasps and return to the creature where its grasp slots allow. NPC den entrances, controller behavior in each species, and shelter saving need live checks.
 
@@ -55,6 +55,8 @@ The optional runtime uses Downpour's Safari controls. The underlying Story playe
 
 - **Throw** attacks, using the game's own Safari action. Scavenger throws, harpoons and other original throw attacks stay on their native button. Attacks that Safari exposes as pickup or jump use Throw as an additional input. A native release or secondary action can still use **Down + Throw**.
 - **Lizards:** **Throw** bites. **Up + Throw** requests the native tongue action on lizards that have it. **Down + Throw** uses the species' original throw action, such as a spit or a beam. The original Jump action remains available.
+- **Secondary attacks:** Hold **Pickup** and press **Throw** to spit as a Caramel or Red Lizard, fire a beam as a Blizzard Lizard, or shoot as a Spitter Spider. Aim with the directional controls. This combination also selects other species' secondary Safari actions where supported.
+- **Slugpup:** Select the Slugcat family and Slugpup subtype. This requires Downpour and Creature Runtime 0.7.0. The campaign uses the pup's body and physics with the normal player controls.
 - **Food:** hold **Pickup/Eat** while standing near food or holding it. Attack remapping uses a separate copy of the input so the food gesture still works.
 - Normal tunnels and room exits use the Story player's native transition. On arrival, the runtime passes the exit tile to the creature's native exit routine. Linked NPC passages keep the creature's native transition. Dens, dead ends and NPC entrances without a valid endpoint cancel entry.
 - The game handles the exit delay. The runtime has no input-release requirement or extra entrance timer.

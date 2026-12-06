@@ -48,7 +48,9 @@ $plugins = Join-Path $target 'plugins'
 New-Item -Path $plugins -ItemType Directory -Force | Out-Null
 $options = $references | ForEach-Object { "/reference:$_" }
 $output = Join-Path $plugins 'SccCreatureRuntime.dll'
-$sources = @('CreatureRuntime.cs', 'SlugcatCosmetics.cs', 'WingFlight.cs', 'DressMySlugcatCompatibility.cs') | ForEach-Object {
+$sources = @('CreatureRuntime.cs', 'SlugcatCosmetics.cs', 'WingFlight.cs',
+    'DressMySlugcatCompatibility.cs', 'WingcatCompatibility.cs', 'LizardTraversal.cs',
+    'FancyWings.cs', 'WingArtwork.cs') | ForEach-Object {
     Join-Path $PSScriptRoot $_
 }
 & $compiler /nologo /target:library "/out:$output" @options @sources

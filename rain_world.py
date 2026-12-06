@@ -74,13 +74,15 @@ def require_slugbase(mods):
     raise ValueError("SlugBase 2 не найден. Установи совместимую версию в папку mods.")
 
 
-def require_creature_runtime(mods, *, watcher=False, downpour=True, appearance=False):
+def require_creature_runtime(mods, *, watcher=False, downpour=True, appearance=False, slugpup=False):
     manifests = list(mod_manifests(mods))
     if downpour and not any(info.get("id") == DOWNPOUR_ID for _, info in manifests):
         raise ValueError("Для управления существами требуется Downpour.")
     if watcher and not any(info.get("id") == WATCHER_ID for _, info in manifests):
         raise ValueError("Для этого существа требуется The Watcher.")
     minimum = (0, 6, 1) if appearance else (0, 3, 0)
+    if slugpup:
+        minimum = (0, 7, 0)
     for folder, info in manifests:
         if info.get("id") != CREATURE_RUNTIME_ID or not has_plugin(folder, "SccCreatureRuntime.dll"):
             continue

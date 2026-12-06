@@ -12,6 +12,7 @@ from rain_world import (
     require_slugbase,
 )
 from species import SLUGCAT_VARIANTS, SPECIES
+from starts import StartRoom, read_starts
 
 STAT_FEATURES = {
     "speed": "walk_speed", "climb": "climb_speed", "mass": "weight",
@@ -24,7 +25,7 @@ DIETS = {
 }
 DEFAULT_DESCRIPTION = "Created with Slugcat Creator"
 DEFAULT_ROOM = "SU_S01"
-VERSION = "0.6.1"
+VERSION = "0.7.9"
 
 
 def new_id():
@@ -108,22 +109,27 @@ def export_mod(mods, data):
     species_key = data.get("species", "slugcat")
     species = SPECIES[species_key]
     variant = data.get("slugcat_variant", "White") if species_key == "slugcat" else "White"
+    region = room.split("_", 1)[0]
+    start = read_starts(mods).get(region, ("", {}))[1].get(room, StartRoom(False))
     wings = data.get("leaf_wings", False)
     needs_watcher = species.watcher or variant == "Watcher"
-    needs_downpour = bool(species.native) or variant in {"Gourmand", "Artificer", "Rivulet", "Spear", "Saint"}
+    needs_downpour = bool(species.native) or variant in {"Gourmand", "Artificer", "Rivulet", "Spear", "Saint", "Slugpup"}
     requirements = [SLUGBASE_ID]
     requirement_names = ["SlugBase"]
-    if species.native or data.get("fluffy") or wings or variant != "White":
+    needs_runtime = species.native or data.get("fluffy") or wings or variant != "White"
+    if needs_runtime:
         require_creature_runtime(mods, watcher=needs_watcher, downpour=needs_downpour,
-                                 appearance=bool(data.get("fluffy") or wings or variant != "White"))
-        if needs_downpour:
-            requirements.append(DOWNPOUR_ID)
-            requirement_names.append("More Slugcats Expansion")
+                                 appearance=bool(data.get("fluffy") or wings or variant != "White"),
+                                 slugpup=variant == "Slugpup")
+    if needs_downpour or start.dlc == DOWNPOUR_ID:
+        requirements.append(DOWNPOUR_ID)
+        requirement_names.append("More Slugcats Expansion")
+    if needs_runtime:
         requirements.append(CREATURE_RUNTIME_ID)
         requirement_names.append("Slugcat Creator Creature Runtime")
-        if needs_watcher:
-            requirements.append(WATCHER_ID)
-            requirement_names.append("The Watcher")
+    if needs_watcher or start.dlc == WATCHER_ID:
+        requirements.append(WATCHER_ID)
+        requirement_names.append("The Watcher")
 
     ident = data["id"]
     folder = mods / ident
@@ -148,7 +154,7 @@ def export_mod(mods, data):
         "custom_colors": [{"name": "Body", "story": body}, {"name": "Eyes", "story": eyes}],
         "food_min": data["food"],
         "food_max": data["capacity"],
-        "world_state": "White",
+        "world_state": start.state,
         "start_room": [room],
         "select_menu_scene": scene_id,
         "back_spear": bool(data.get("back_spear")),

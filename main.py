@@ -17,14 +17,10 @@ from exporter import (
 from rain_world import detect_gog, mods_directory
 from selection_art import HEIGHT, WIDTH, encode_png, paint_art, read_art
 from species import FAMILIES, SLUGCAT_VARIANTS, SPECIES
+from starts import read_starts
 from wing_skin import install_skin
 
 
-STARTS = {
-    "SU": ("Окраины", ["SU_S01"]),
-    "SI": ("Небесные острова", ["SI_S04"]),
-    "LF": ("Фермерские угодья", ["LF_H01"]),
-}
 STAT_LABELS = {
     "speed": "Бег", "climb": "Лазание", "throw": "Уровень броска",
     "mass": "Масса", "stealth": "Скрытность при ползании", "breath": "Запас воздуха",
@@ -134,19 +130,18 @@ class Editor(QWidget):
         form.addRow("Питание", self.diet)
 
         self.region = QComboBox()
-        for code, (label, _) in STARTS.items():
-            self.region.addItem(f"{label} ({code})", code)
-        self.region.addItem("Свой код комнаты", "")
         self.room = QComboBox()
         self.room.setEditable(True)
+        self.room.setMaxVisibleItems(16)
         self.room.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
         self.region.currentIndexChanged.connect(self.update_rooms)
-        self.update_rooms()
+        self.refresh_starts(DEFAULT_ROOM)
         self.room.lineEdit().editingFinished.connect(
             lambda: self.set_room(self.room.currentText().strip().upper())
         )
         form.addRow("Стартовый регион", self.region)
-        form.addRow("Убежище", self.room)
+        form.addRow("Стартовая комната", self.room)
+        self.add_button(panel, "Выбрать папку игры для списка комнат", self.choose_game_path)
 
         self.back = QCheckBox()
         self.glow = QCheckBox()
@@ -207,13 +202,40 @@ class Editor(QWidget):
         self.room.clear()
         code = self.region.currentData()
         if code:
-            self.room.addItems(STARTS[code][1])
+            rooms = self.starts[code][1]
+            for room in sorted(rooms, key=lambda room: (not rooms[room].shelter, room)):
+                self.room.addItem(room)
+                start = rooms[room]
+                label = "Убежище" if start.shelter else "Обычная комната"
+                if start.state != "White":
+                    label += f" ({start.state})"
+                self.room.setItemData(self.room.count() - 1, label, Qt.ItemDataRole.ToolTipRole)
         self.room.lineEdit().setPlaceholderText("Например, SU_S01")
 
     def set_room(self, room):
         code = room.split("_", 1)[0].upper()
-        self.region.setCurrentIndex(self.region.findData(code if code in STARTS else ""))
+        self.region.setCurrentIndex(self.region.findData(code if code in self.starts else ""))
         self.room.setEditText(room)
+
+    def refresh_starts(self, room):
+        self.starts = read_starts(self.game_path)
+        self.region.blockSignals(True)
+        self.region.clear()
+        for code, (label, _) in sorted(self.starts.items()):
+            self.region.addItem(f"{label} ({code})", code)
+        self.region.addItem("Свой код комнаты", "")
+        self.region.blockSignals(False)
+        self.set_room(room)
+        self.update_rooms()
+        self.room.setEditText(room)
+
+    def choose_game_path(self):
+        path = QFileDialog.getExistingDirectory(
+            self, "Выбери Rain World или StreamingAssets/mods", str(self.game_path or ""),
+        )
+        if path:
+            self.game_path = Path(path)
+            self.refresh_starts(self.room.currentText())
 
     def pick(self, attr):
         color = QColorDialog.getColor(getattr(self.preview, attr), self)
@@ -273,6 +295,7 @@ class Editor(QWidget):
         try:
             folder = export_mod(mods_directory(path), self.data())
             self.game_path = Path(path)
+            self.refresh_starts(self.room.currentText())
             QMessageBox.information(
                 self, "Готово", f"{folder}\nВключи SlugBase и персонажа в Remix, перезапусти игру.",
             )
